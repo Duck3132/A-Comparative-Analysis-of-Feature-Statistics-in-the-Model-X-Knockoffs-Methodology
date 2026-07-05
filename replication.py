@@ -22,6 +22,34 @@ import time
 warnings.filterwarnings("ignore", message="X does not have valid feature names")
 
 def replication_iter(emp_cov, Sigma):
+    """
+    Runs one iteration of the replication study (high-dimensional logistic setting,
+    n = 800, p = 1500): samples X from the given covariance, generates a binary response
+    from a sparse logistic model, builds the knockoff covariance according to emp_cov,
+    and runs the knockoff filter with a lasso coefficient-difference (LCD) statistic
+    using standardized knockoffs.
+
+    Parameters
+    ----------
+    emp_cov: float or int
+        controls the covariance used for the knockoffs:
+        -1 -> estimate via GraphicalLassoCV (correlation structure rescaled by 1/n),
+         0 -> use the true Sigma,
+         1 -> only compute and return the relative norm of the empirical covariance
+              (no knockoff run, power/fdp returned as 0),
+        any other value in (0, 1) -> convex combination
+        emp_cov * empirical + (1 - emp_cov) * Sigma
+
+    Sigma: np.ndarray
+        the true covariance matrix used to sample X
+
+    Returns
+    -------
+    dict
+        "power": fraction of nonnull variables discovered,
+        "fdp": false discovery proportion,
+        "rel_norm": relative Frobenius distance of the used covariance to the truth
+    """
     n = 800
     p = 1500
 
@@ -69,15 +97,8 @@ def replication_iter(emp_cov, Sigma):
 
         return {"power": 0,
             "fdp": 0,
-            "rel_norm": rel_norm,
-            "power_mlr_lin": 0,
-            "fdp_mlr_lin": 0,
-            "power_mlr_spline": 0,
-            "fdp_mlr_spline": 0,
-            "power_pink": 0,
-            "fdp_pink": 0,
-            "power_boost": 0,
-            "fdp_boost": 0}
+            "rel_norm": rel_norm
+            }
 
     else:
         Sigma_hat = np.cov(X, rowvar=False, bias = True)
@@ -135,6 +156,28 @@ def replication_iter(emp_cov, Sigma):
             }
 
 def safe_iter(emp_cov, Sigma):
+    """
+    Wrapper around replication_iter that retries up to 10 times when any exception
+    occurs (e.g. random numerical failures), in the hope that a rerun with new random
+    data succeeds.
+
+    Parameters
+    ----------
+    emp_cov: float or int
+        covariance specification passed to replication_iter
+    Sigma: np.ndarray
+        the true covariance matrix used to sample X
+
+    Returns
+    -------
+    dict
+        the result dictionary of the first successful replication_iter call
+
+    Raises
+    ------
+    Exception
+        if all 10 attempts fail
+    """
     for _ in range(10):
         try:
             return replication_iter(emp_cov, Sigma)

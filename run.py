@@ -15,6 +15,24 @@ from sklearn.preprocessing import StandardScaler
 print("starting")
 
 def apply_transform(x, tcode):
+    """
+    Applies the FRED-MD transformation corresponding to the given transformation code
+    to a raw series.
+
+    Parameters
+    ----------
+    x: pd.Series
+        the raw (untransformed) series
+    tcode: int
+        FRED-MD transformation code (1 = none, 2 = first difference, 3 = second
+        difference, 4 = log, 5 = log first difference, 6 = log second difference,
+        7 = delta of the percent change)
+
+    Returns
+    -------
+    pd.Series
+        the transformed series (None for unknown codes)
+    """
     if tcode == 1: return x                          # no transform
     if tcode == 2: return x.diff()                   # first difference
     if tcode == 3: return x.diff().diff()            # second difference
@@ -24,6 +42,17 @@ def apply_transform(x, tcode):
     if tcode == 7: return x.pct_change() - x.pct_change().shift(1)  # delta percent change
 
 def load_and_transform_FRED_MD():
+    """
+    Loads the raw FRED-MD dataset (data/2026-03-MD.csv), applies the per-column
+    transformation codes stored in its first row, drops columns with more than 10
+    missing values and any remaining rows with NAs, and standardizes each variable
+    to zero mean and unit variance.
+
+    Returns
+    -------
+    np.ndarray
+        the standardized, transformed data matrix (observations x variables)
+    """
     #load and transform FRED-MD dataset
     md = pd.read_csv("data/2026-03-MD.csv")
 
@@ -59,7 +88,7 @@ max_attempts = 5
 n_nonnull = 30
 
 
-for i in range(26,31):
+for i in list(range(1,16)) + list(range(26,31)):
     
     x_ts = [False]
     all_n_pairs = [0]
@@ -310,221 +339,7 @@ for i in range(26,31):
         x_ts = [False]
         beta = ["random"]
     
-    
-
-    # draw magnitudes from uniform(0.1,5)
-    elif i == 16:
-        n = 1500
-        p = 200
-        rho = 0.5
-        Sigma = None
-        cov_structure = "AR"
-        trans = [{"lin": p//5, "sin":p//5, "cos": p//5, "square": p//5, "cube": p//5}]
-        all_n_pairs = [0]
-        estimate_cov = False
-        desired_norms = [0]
-
-        beta = knockpy.dgp.create_sparse_coefficients(p=p, sparsity=30/p, coeff_size=1.0)
-
-        magnitudes = np.random.uniform(low = 0.1, high = 5, size = n_nonnull)
-        w = np.where(beta != 0)
-        beta[w] =  beta[w] * magnitudes
-
-    
-    elif i == 17:
-        n = 400
-        p = 500
-        rho = 0.5
-        Sigma = None
-        cov_structure = "AR"
-        trans = [{"lin": p//5, "sin":p//5, "cos": p//5, "square": p//5, "cube": p//5}]
-        all_n_pairs = [0]
-        estimate_cov = False
-        desired_norms = [0]
-
-        beta = knockpy.dgp.create_sparse_coefficients(p=p, sparsity=30/p, coeff_size=1.0)
-
-        magnitudes = np.random.uniform(low = 0.1, high = 5, size = n_nonnull)
-        w = np.where(beta != 0)
-        beta[w] =  beta[w] * magnitudes
-
-    elif i == 18:
-        transformed_std = load_and_transform_FRED_MD()
-
-        # estimate sigma with ledoit wolf shrinkage (default but added for clarity)
-        Sigma = knockpy.utilities.estimate_covariance(X = transformed_std, shrinkage= "ledoitwolf")[0]
-
-        pd.DataFrame(Sigma).to_csv("/home/lars/code/results/Sigma_FRED_MD.csv")
-
-        cov_structure = "FRED_MD"
-        n = transformed_std.shape[0] #797
-        p = transformed_std.shape[1] #116
-        trans = [{"lin": p//5, "sin":p//5, "cos": p//5, "square": p//5, "cube": p//5}]
-        all_n_pairs = [0]
-        rho = 0.5
-        estimate_cov = False
-        desired_norms = [0]
-
-        beta = knockpy.dgp.create_sparse_coefficients(p=p, sparsity=30/p, coeff_size=1.0)
-
-        magnitudes = np.random.uniform(low = 0.1, high = 5, size = n_nonnull)
-        w = np.where(beta != 0)
-        beta[w] =  beta[w] * magnitudes
-
-
-    elif i == 19:
-        transformed_std = load_and_transform_FRED_MD()
-
-        # estimate sigma with ledoit wolf shrinkage (default but added for clarity)
-        Sigma = knockpy.utilities.estimate_covariance(X = transformed_std, shrinkage= "ledoitwolf")[0]
-
-        pd.DataFrame(Sigma).to_csv("/home/lars/code/results/Sigma_FRED_MD.csv")
-
-        cov_structure = "FRED_MD"
-        n = 1500
-        p = transformed_std.shape[1]
-        trans = [{"lin": p//5, "sin":p//5, "cos": p//5, "square": p//5, "cube": p//5}]
-        all_n_pairs = [0]
-        rho = 0.5
-        estimate_cov = False
-        desired_norms = [0]
-
-        beta = knockpy.dgp.create_sparse_coefficients(p=p, sparsity=30/p, coeff_size=1.0)
-
-        magnitudes = np.random.uniform(low = 0.1, high = 5, size = n_nonnull)
-        w = np.where(beta != 0)
-        beta[w] =  beta[w] * magnitudes
-
-
-    elif i == 20:
-        transformed_std = load_and_transform_FRED_MD()
-
-        # estimate sigma with ledoit wolf shrinkage (default but added for clarity)
-        Sigma = knockpy.utilities.estimate_covariance(X = transformed_std, shrinkage= "ledoitwolf")[0]
-
-        pd.DataFrame(Sigma).to_csv("/home/lars/code/results/Sigma_FRED_MD.csv")
-
-        cov_structure = "FRED_MD"
-        n = 100
-        p = transformed_std.shape[1]
-        trans = [{"lin": p//5, "sin":p//5, "cos": p//5, "square": p//5, "cube": p//5}]
-        all_n_pairs = [0]
-        rho = 0.5
-        estimate_cov = False
-        desired_norms = [0]
-
-        beta = knockpy.dgp.create_sparse_coefficients(p=p, sparsity=30/p, coeff_size=1.0)
-
-        magnitudes = np.random.uniform(low = 0.1, high = 5, size = n_nonnull)
-        w = np.where(beta != 0)
-        beta[w] =  beta[w] * magnitudes
-
-    # same as 15-20 but with magnitudes from Uniform(0.1,15)
-    elif i == 21:
-        n = 1500
-        p = 200
-        rho = 0.5
-        Sigma = None
-        cov_structure = "AR"
-        trans = [{"lin": p//5, "sin":p//5, "cos": p//5, "square": p//5, "cube": p//5}]
-        all_n_pairs = [0]
-        estimate_cov = False
-        desired_norms = [0]
-
-        beta = knockpy.dgp.create_sparse_coefficients(p=p, sparsity=30/p, coeff_size=1.0)
-
-        magnitudes = np.random.uniform(low = 0.1, high = 15, size = n_nonnull)
-        w = np.where(beta != 0)
-        beta[w] =  beta[w] * magnitudes
-
-    
-    elif i == 22:
-        n = 400
-        p = 500
-        rho = 0.5
-        Sigma = None
-        cov_structure = "AR"
-        trans = [{"lin": p//5, "sin":p//5, "cos": p//5, "square": p//5, "cube": p//5}]
-        all_n_pairs = [0]
-        estimate_cov = False
-        desired_norms = [0]
-
-        beta = knockpy.dgp.create_sparse_coefficients(p=p, sparsity=30/p, coeff_size=1.0)
-
-        magnitudes = np.random.uniform(low = 0.1, high = 15, size = n_nonnull)
-        w = np.where(beta != 0)
-        beta[w] =  beta[w] * magnitudes
-
-    elif i == 23:
-        transformed_std = load_and_transform_FRED_MD()
-
-        # estimate sigma with ledoit wolf shrinkage (default but added for clarity)
-        Sigma = knockpy.utilities.estimate_covariance(X = transformed_std, shrinkage= "ledoitwolf")[0]
-
-        pd.DataFrame(Sigma).to_csv("/home/lars/code/results/Sigma_FRED_MD.csv")
-
-        cov_structure = "FRED_MD"
-        n = transformed_std.shape[0] #797
-        p = transformed_std.shape[1] #116
-        trans = [{"lin": p//5, "sin":p//5, "cos": p//5, "square": p//5, "cube": p//5}]
-        all_n_pairs = [0]
-        rho = 0.5
-        estimate_cov = False
-        desired_norms = [0]
-
-        beta = knockpy.dgp.create_sparse_coefficients(p=p, sparsity=30/p, coeff_size=1.0)
-
-        magnitudes = np.random.uniform(low = 0.1, high = 15, size = n_nonnull)
-        w = np.where(beta != 0)
-        beta[w] =  beta[w] * magnitudes
-
-    elif i == 24:
-        transformed_std = load_and_transform_FRED_MD()
-
-        # estimate sigma with ledoit wolf shrinkage (default but added for clarity)
-        Sigma = knockpy.utilities.estimate_covariance(X = transformed_std, shrinkage= "ledoitwolf")[0]
-
-        pd.DataFrame(Sigma).to_csv("/home/lars/code/results/Sigma_FRED_MD.csv")
-
-        cov_structure = "FRED_MD"
-        n = 1500
-        p = transformed_std.shape[1]
-        trans = [{"lin": p//5, "sin":p//5, "cos": p//5, "square": p//5, "cube": p//5}]
-        all_n_pairs = [0]
-        rho = 0.5
-        estimate_cov = False
-        desired_norms = [0]
-
-        beta = knockpy.dgp.create_sparse_coefficients(p=p, sparsity=30/p, coeff_size=1.0)
-
-        magnitudes = np.random.uniform(low = 0.1, high = 15, size = n_nonnull)
-        w = np.where(beta != 0)
-        beta[w] =  beta[w] * magnitudes
-    
-    elif i == 25:
-        transformed_std = load_and_transform_FRED_MD()
-
-        # estimate sigma with ledoit wolf shrinkage (default but added for clarity)
-        Sigma = knockpy.utilities.estimate_covariance(X = transformed_std, shrinkage= "ledoitwolf")[0]
-
-        pd.DataFrame(Sigma).to_csv("/home/lars/code/results/Sigma_FRED_MD.csv")
-
-        cov_structure = "FRED_MD"
-        n = 100
-        p = transformed_std.shape[1]
-        trans = [{"lin": p//5, "sin":p//5, "cos": p//5, "square": p//5, "cube": p//5}]
-        all_n_pairs = [0]
-        rho = 0.5
-        estimate_cov = False
-        desired_norms = [0]
-
-        beta = knockpy.dgp.create_sparse_coefficients(p=p, sparsity=30/p, coeff_size=1.0)
-
-        magnitudes = np.random.uniform(low = 0.1, high = 15, size = n_nonnull)
-        w = np.where(beta != 0)
-        beta[w] =  beta[w] * magnitudes
-
-    # additional simulations to generalize the R^2 findings (rerunning with n and p from 6-10 but with equicorrelated with covariance 0.3)
+    # additional simulations to generalize the R^2 findings (rerunning with n and p from 6-10 but with equicorrelated with covariance 0.5)
     elif i == 26:
         n = 1500
         p = 200

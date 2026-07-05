@@ -14,6 +14,24 @@ import os
 print("starting")
 
 def apply_transform(x, tcode):
+    """
+    Applies the FRED-MD transformation corresponding to the given transformation code
+    to a raw series.
+
+    Parameters
+    ----------
+    x: pd.Series
+        the raw (untransformed) series
+    tcode: int
+        FRED-MD transformation code (1 = none, 2 = first difference, 3 = second
+        difference, 4 = log, 5 = log first difference, 6 = log second difference,
+        7 = delta of the percent change)
+
+    Returns
+    -------
+    pd.Series
+        the transformed series (None for unknown codes)
+    """
     if tcode == 1: return x                          # no transform
     if tcode == 2: return x.diff()                   # first difference
     if tcode == 3: return x.diff().diff()            # second difference
@@ -23,6 +41,17 @@ def apply_transform(x, tcode):
     if tcode == 7: return x.pct_change() - x.pct_change().shift(1)  # delta percent change
 
 def load_and_transform_FRED_MD():
+    """
+    Loads the raw FRED-MD dataset (data/2026-03-MD.csv), applies the per-column
+    transformation codes stored in its first row, drops columns with more than 10
+    missing values and any remaining rows with NAs, and standardizes each variable
+    to zero mean and unit variance.
+
+    Returns
+    -------
+    np.ndarray
+        the standardized, transformed data matrix (observations x variables)
+    """
     #load and transform FRED-MD dataset
     md = pd.read_csv("data/2026-03-MD.csv")
 

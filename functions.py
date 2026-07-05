@@ -20,36 +20,57 @@ warnings.filterwarnings("ignore", message="X does not have valid feature names")
 def simulation_iteration(i, n, p, Sigma, n_nonnull, beta, transformations = None, n_pairs = 0, magnitude = 1.5, disjoint = False, fdr = 0.1,
                          estimate_cov = False, rel_norm = 0, shape = 6, scale = 24.5, x_t = False):
     """
-    estimate_cov: boolean
-        should the knockoffs be constructed with an estimated covariance matrix
+    Runs one full simulation iteration: samples data, (optionally) misspecifies the
+    covariance matrix, generates the response, and applies the knockoff filter with
+    five different feature statistics (LCD, MLR linear, MLR spline, DeepPINK, LightGBM).
 
-    alpha: float [0,1]
-        proportion of the empirical covariance matrix
-
+    Parameters
+    ----------
+    i: int
+        the number of the iteration (used only for logging)
+    n: int
+        the number of observations that should be drawn
+    p: int
+        the number of variables that should be used (if Sigma is given this must correspond to the dimensions of Sigma)
+    Sigma: np.ndarray
+        the covariance matrix used to sample the data X
+    n_nonnull: int
+        the number of nonnull variables
+    beta: None, ["random"] or an np.ndarray
+        if None a sparse coefficient vector is created with n_nonnull nonnull variables and coefficient size = magnitude
+        if ["random"] coefficient magnitudes are drawn from uniform 1,2
+        if np.ndarray the array is used as the coefficient vector and n_nonnull is overwritten by the number of nonnull entries in the vector
+    transformations: dict or None
+        dictionary mapping a transformation name ("lin", "sin", "cos", "square", "cube")
+        to the number of columns that should receive that transformation; columns are
+        assigned via a random permutation. If None, all variables stay linear.
+    n_pairs: int
+        the number of interaction pairs to add to the response (n_pairs = 10 involves 20 variables)
+    magnitude: float
+        coefficient size used when beta is None
+    disjoint: bool
+        if True, interaction pairs are only built from nonnull variables that were not transformed
+    fdr: float
+        the nominal false discovery rate for the knockoff filter
+    estimate_cov: bool
+        should the knockoffs be constructed with a (partially) estimated covariance matrix
+    rel_norm: float
+        desired relative Frobenius distance between the used and the true covariance
+        (0 = use the true Sigma, -1 = use the full Ledoit-Wolf estimate, otherwise a
+        convex combination is searched that reaches this distance)
     shape: float
-        the shape parameter for sampling magnitudes
-    
+        the shape parameter for sampling magnitudes (currently unused)
     scale: float
-        the scale parameter for sampling magnitudes
-
+        the scale parameter for sampling magnitudes (currently unused)
     x_t: bool
-        should X be sampled from a t-distribution (if False from normal)
+        should X be sampled from a t-distribution with df=5 (if False from a normal)
 
-    transformations: list
-            a list that says how each variable should be transformed
-    for lasso:
-    zstat : str:
-            Two options for the variable importance measure:
-            - If 'coef', uses to cross-validated (group) lasso coefficients.
-            - If 'lars_path', uses the lambda value where each feature/knockoff
-            enters the lasso path (meaning becomes nonzero).
-            This defaults to coef.
-    antisym : str
-            The antisymmetric function used to create (ungrouped) feature
-            statistics. Three options:
-            - "CD" (Difference of absolute vals of coefficients),
-            - "SM" (signed maximum).
-            - "SCD" (Simple difference of coefficients - NOT recommended)
+    Returns
+    -------
+    dict
+        power, FDP, rejections, W statistics, thresholds and post-selection R^2 for each
+        of the five methods, plus beta, the per-variable transformations/pairs, the
+        realized covariance distance and mixing weight alpha.
     """
     if beta is None:
         # Create random sparse coefficients
@@ -364,7 +385,27 @@ def safe_simulation_iteration(i, n, p, Sigma, n_nonnull, beta, transformations =
                               n_pairs = 0, magnitude = 1.5, disjoint = False, fdr = 0.1, 
                               max_attempts = 10, estimate_cov = False, rel_norm = 0, x_t = False):
     """
-    runs the simulation iteration max_attempts times if there is the known error in the hope that in one of the tries the error doesn't happen
+    Wrapper around simulation_iteration that retries up to max_attempts times when a
+    known, random numerical error occurs ("dpotrf" Cholesky failures or failure to reach
+    the desired relative norm), in the hope that a rerun with new random data succeeds.
+
+    Parameters
+    ----------
+    Same as simulation_iteration, plus:
+    max_attempts: int
+        maximum number of retries for the known errors before giving up
+
+    Returns
+    -------
+    dict
+        the result dictionary of the first successful simulation_iteration call
+
+    Raises
+    ------
+    RuntimeError
+        if the known error occurs max_attempts times in a row
+    Exception
+        any unknown error is re-raised immediately
     """
     for attempt in range(max_attempts):
         try:
@@ -385,8 +426,25 @@ def safe_simulation_iteration(i, n, p, Sigma, n_nonnull, beta, transformations =
 
 def lin_regression(X_tran, pairs, y, selection):
     """
-    get the R^2 of a linear regression where we assume the variable transformations to be known
-    and only use the selected variables
+    Get the R^2 of a linear regression where the variable transformations are assumed
+    to be known (oracle) and only the selected variables are used. If both members of an
+    interaction pair are selected, their product is used instead of the two main effects.
+
+    Parameters
+    ----------
+    X_tran: np.ndarray
+        the transformed design matrix (n x p)
+    pairs: np.ndarray or None
+        array of interaction pairs (each row two column indices), or None if there are none
+    y: np.ndarray
+        the response vector
+    selection: np.ndarray
+        binary vector of length p indicating which variables were selected
+
+    Returns
+    -------
+    float
+        the in-sample R^2 of the fitted linear regression (0 if nothing was selected)
     """
     # return 0 if no features were selected
     if np.sum(selection) == 0:
@@ -413,6 +471,32 @@ def lin_regression(X_tran, pairs, y, selection):
         return reg.score(X_tran_selected, y) 
     
 def transform_and_score(X, y, selection_mlr, selection_lcd, selection_boost):
+    """
+    Compares an "educated" guess of the variable transformations against a purely random
+    guess, using only variables selected by MLR. For variables also selected by LCD (or by
+    boosting but not LCD), transformations are drawn from empirical probabilities observed
+    in earlier simulations; the remaining variables get uniformly random transformations.
+    Both guesses are evaluated 5 times by the R^2 of a linear regression on the transformed
+    selected columns, and the best score of each is kept.
+
+    Parameters
+    ----------
+    X: np.ndarray
+        the untransformed design matrix (n x p)
+    y: np.ndarray
+        the response vector
+    selection_mlr: np.ndarray
+        binary selection vector of the MLR (spline) statistic; defines which columns are used
+    selection_lcd: np.ndarray
+        binary selection vector of the LCD statistic
+    selection_boost: np.ndarray
+        binary selection vector of the boosting statistic
+
+    Returns
+    -------
+    (float, float)
+        best educated R^2 and best random R^2 over the 5 draws (0, 0 if MLR selected nothing)
+    """
 # probabilities are use the ones from sim
     tran_funcs = {
         "sin": np.sin, "cos": np.cos, "square": np.square,
@@ -487,23 +571,58 @@ def get_results(sim_name,
                 beta = None,
                 transformations: dict = None, 
                 n_pairs: int = 0, 
-                disjoint: bool = False, 
                 n_runs: int = 30, 
                 n_jobs: int = 6,
                 estimate_cov: bool = False,
                 rel_norm: float = 0.0,
                 x_t: bool = False):
     """
-    runs the simulation in parallel and save the results
+    Runs the simulation (safe_simulation_iteration) n_runs times in parallel and saves
+    the aggregated results (power/FDR table, all selections, all W statistics with
+    thresholds, regression R^2 comparison and a simulation summary) as CSV files.
 
+    Parameters
+    ----------
+    sim_name: str
+        name of the simulation, used for the output folders and file names
+    n: int
+        the number of observations per run
+    p: int
+        the number of variables
+    n_nonnull: int
+        the number of nonnull variables
+    magnitude: float
+        coefficient size used when beta is None
+    cov_structure: str
+        label of the covariance structure; if Sigma is None and this is "" or "AR",
+        an AR(1) covariance with correlation rho is created
+    rho: float
+        the AR(1) correlation used when Sigma is created here
+    Sigma: np.ndarray or None
+        the covariance matrix; if None it is created according to cov_structure
+    beta: None, ["random"] or np.ndarray
+        coefficient specification, see simulation_iteration
     transformations: dict
             a dictionary describing the transformation that should be made to X, where the key is the transformation
             and the element the number of columns that should have that transformation
     n_pairs: int
             the number of interaction terms there should be
-            Note theat n_pairs = 10 will lead to 20 variables being involved in interaction terms
-    disjoint: bool
-            if both transformations and n_pairs are given, should transformed variables be used in the pairs
+            Note that n_pairs = 10 will lead to 20 variables being involved in interaction terms
+    n_runs: int
+        the number of simulation repetitions
+    n_jobs: int
+        the number of parallel jobs
+    estimate_cov: bool
+        should the knockoffs use a (partially) estimated covariance matrix
+    rel_norm: float
+        desired relative distance of the used covariance to the truth (see simulation_iteration)
+    x_t: bool
+        should X be sampled from a t-distribution
+
+    Returns
+    -------
+    None
+        all results are written to CSV files under /home/lars/code/results
     """
     start = time.time()
     np.random.seed(123)
@@ -576,12 +695,6 @@ def get_results(sim_name,
     var_pairs = [r["var_pairs"] for r in results]
 
 
-    n_selections_LCD = np.sum(rejections_LCD, axis = 0)
-    n_selections_mlr_lin = np.sum(rejections_mlr_lin, axis = 0)
-    n_selections_mlr_spline = np.sum(rejections_mlr_spline, axis = 0)
-    n_selections_pink = np.sum(rejections_pink, axis = 0)
-    n_selections_boost = np.sum(rejections_boost, axis = 0)
-
     R_mlr_lcd = [r["R_mlr_lcd"] for r in results]
     R_mlr_rand = [r["R_mlr_random"] for r in results]
 
@@ -626,22 +739,6 @@ def get_results(sim_name,
     folder = f"/home/lars/code/results/power_fdr/{sim_name}"
     os.makedirs(folder, exist_ok = True)
     df_power.to_csv(f"{folder}/{sim_name}_power_results_{tran_name}.csv")
-
-    # df_selection = pd.DataFrame({
-    #     "beta": beta,
-    #     "transformation": var_transformation,
-    #     "interacts_with": var_pairs,
-    #     "LCD": n_selections_LCD,
-    #     "mlr_lin": n_selections_mlr_lin,
-    #     "mlr_splines": n_selections_mlr_spline,
-    #     "DeepPINK": n_selections_pink,
-    #     "Boost": n_selections_boost
-    # })
-
-    # folder = f"/home/lars/code/results/summary_selections/{sim_name}"
-    # os.makedirs(folder, exist_ok = True)
-    # df_selection.to_csv(f"{folder}/{sim_name}_selection_results_{tran_name}.csv")
-
 
     n_cols = len(rejections_LCD)
 
@@ -699,8 +796,6 @@ def get_results(sim_name,
         "square": transformations.get("square", 0),
         "cube": transformations.get("cube", 0),
         "rel_norm": rel_norm
-        # ,
-        # "magnitudes": beta_str
         },
         index  = [0])
     

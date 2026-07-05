@@ -20,36 +20,54 @@ warnings.filterwarnings("ignore", message="X does not have valid feature names")
 def get_importance(i, sim_name, n, p, Sigma, n_nonnull, beta, transformations = None, n_pairs = 0, magnitude = 3.5, disjoint = False,
                         n_runs = 30, n_jobs = 6, fdr = 0.1):
     """
-    estimate_cov: boolean
-        should the knockoffs be constructed with an estimated covariance matrix
+    Runs one simulation iteration that records LightGBM feature importances of the
+    original features and their knockoffs. The knockoff filter is run twice: once with a
+    default LGBMRegressor (all features available per split), and once with an "oracle"
+    model whose colsample_bynode equals the true sparsity level and whose number of trees
+    is inflated so approximately the same number of nodes see at least one nonnull
+    variable. For both fits the split-based importances, selections and in-sample R^2
+    are returned.
 
-    alpha: float [0,1]
-        proportion of the empirical covariance matrix
+    Parameters
+    ----------
+    i: int
+        the number of the iteration (used only for parallel bookkeeping)
+    sim_name: str
+        name of the simulation (unused inside, kept for a consistent interface)
+    n: int
+        the number of observations that should be drawn
+    p: int
+        the number of variables (must match the dimensions of Sigma)
+    Sigma: np.ndarray
+        the covariance matrix used to sample X
+    n_nonnull: int
+        the number of nonnull variables
+    beta: None, ["random"] or np.ndarray
+        if None a sparse coefficient vector is created with coefficient size = magnitude,
+        if ["random"] magnitudes are drawn from uniform(1, 2) with random signs,
+        if np.ndarray the given vector is permuted and used
+    transformations: dict or None
+        dictionary mapping a transformation name ("lin", "sin", "cos", "square", "cube")
+        to the number of columns receiving that transformation; None keeps all linear
+    n_pairs: int
+        the number of interaction pairs added to the response
+        (n_pairs = 10 involves 20 variables)
+    magnitude: float
+        coefficient size used when beta is None
+    disjoint: bool
+        if True, interaction pairs only use nonnull variables that were not transformed
+    n_runs: int
+        the number of runs (unused inside, kept for a consistent interface)
+    n_jobs: int
+        the number of jobs (unused inside, kept for a consistent interface)
+    fdr: float
+        the nominal false discovery rate for the knockoff filter
 
-    shape: float
-        the shape parameter for sampling magnitudes
-    
-    scale: float
-        the scale parameter for sampling magnitudes
-
-    x_t: bool
-        should X be sampled from a t-distribution (if False from normal)
-
-    transformations: list
-            a list that says how each variable should be transformed
-    for lasso:
-    zstat : str:
-            Two options for the variable importance measure:
-            - If 'coef', uses to cross-validated (group) lasso coefficients.
-            - If 'lars_path', uses the lambda value where each feature/knockoff
-            enters the lasso path (meaning becomes nonzero).
-            This defaults to coef.
-    antisym : str
-            The antisymmetric function used to create (ungrouped) feature
-            statistics. Three options:
-            - "CD" (Difference of absolute vals of coefficients),
-            - "SM" (signed maximum).
-            - "SCD" (Simple difference of coefficients - NOT recommended)
+    Returns
+    -------
+    dict
+        beta, the per-variable transformation labels, feature importances of X and Xk,
+        the selections and the model R^2 for both the base and the "true sparsity" fit.
     """
     if beta is None:
         # Create random sparse coefficients
